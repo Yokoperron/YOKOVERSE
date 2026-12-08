@@ -12,3 +12,4 @@ tzdata==2026.6
 cloudinary
 django-cloudinary-storage
 gunicorn
+psycopg[binary]==3.3.9
