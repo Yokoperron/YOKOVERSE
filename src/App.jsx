@@ -2,7 +2,8 @@
 import { useState, useEffect } from 'react' // importar useState y useEffect desde React para manejar el estado y los efectos secundarios
 import './App.css'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+// En Render se usa VITE_API_URL; en local se utiliza Django en localhost.
+const API_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
 function App() {
   const [usuario, setUsuario] = useState('')
@@ -19,8 +20,8 @@ function App() {
     descripcion: '',
     precio: '',
     fecha_lanzamiento: '',
-    categoria: 1,
-    plataformas: [1],
+    categoria: '',
+    plataformas: [],
     disponibilidad: 'MULTIPLATAFORMA',
     activo: true,
     imagen: null,
@@ -37,77 +38,53 @@ function App() {
 
 
 
-  // Iniciar sesión mediante JWT
-  // funcion asincrónica para manejar el inicio de sesión
+  // Inicia sesión, recibe el token JWT y carga el catálogo privado.
   const iniciarSesion = async (e) => {
     e.preventDefault()
     setError('')
 
-    try { //Intentar obtener el token de acceso
-      const respuesta = await fetch(`${API_URL}/api/token/`, { 
-        method: 'POST', //Método POST para enviar las credenciales
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({//Convertir las credenciales a JSON
-          username: usuario,
-          password: contrasena,
-        }),
+    try {
+      const respuesta = await fetch(`${API_URL}/api/token/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: usuario, password: contrasena }),
       })
 
-      const datos = await respuesta.json()//Convertir la respuesta a JSON
+      const datos = await respuesta.json()
 
       if (!respuesta.ok) {
-        throw new Error('Usuario o contraseña incorrectos.')
+        throw new Error(datos.detail || 'Usuario o contraseña incorrectos.')
       }
 
       setAccessToken(datos.access)
-
-      // Consultar videojuegos utilizando el Access Token
-      const catalogo = await fetch(`${API_URL}/api/videojuegos/`, {
-        headers: {
-          Authorization: `Bearer ${datos.access}`,
-        },
-      })
-
-      if (!catalogo.ok) {
-        throw new Error('No se pudo cargar el catálogo.')
-      }
-
-      const lista = await catalogo.json()//Convertir la respuesta a JSON
-      setVideojuegos(lista)
+      await cargarCatalogo(datos.access)
       setContrasena('')
-
     } catch (err) {
-      setError(err.message)
+      setError(err.message || 'No se pudo conectar con el servidor.')
       setAccessToken('')
     }
   }
 
 
 
-  // Actualizar los campos del formulario
+  // Actualiza cualquier campo de texto/select del formulario.
   const manejarCambio = (e) => {
     const { name, value } = e.target
-
-    setNuevoJuego({
-      ...nuevoJuego,
-      [name]: value,
-    })
+    setNuevoJuego((anterior) => ({ ...anterior, [name]: value }))
   }
 
-
-  // Registrar o actualizar videojuegos mediante POST y PUT
+  // Envía el videojuego a Django. FormData permite enviar también una imagen.
   const registrarJuego = async (e) => {
     e.preventDefault()
     setError('')
 
-    const modoEdicion = Boolean(editandoId)
+    if (!accessToken) {
+      setError('Debes iniciar sesión nuevamente.')
+      return
+    }
 
     try {
-      // FormData permite enviar texto e imágenes
       const formulario = new FormData()
-
       formulario.append('nombre', nuevoJuego.nombre)
       formulario.append('descripcion', nuevoJuego.descripcion)
       formulario.append('precio', nuevoJuego.precio)
@@ -116,44 +93,33 @@ function App() {
       formulario.append('disponibilidad', nuevoJuego.disponibilidad)
       formulario.append('activo', nuevoJuego.activo)
 
-      nuevoJuego.plataformas.forEach((id) => {
-        formulario.append('plataformas', id)
+      nuevoJuego.plataformas.forEach((id) => formulario.append('plataformas', id))
+      if (nuevoJuego.imagen) formulario.append('imagen', nuevoJuego.imagen)
+
+      const url = editandoId
+        ? `${API_URL}/api/videojuegos/${editandoId}/`
+        : `${API_URL}/api/videojuegos/`
+
+      const respuesta = await fetch(url, {
+        method: editandoId ? 'PUT' : 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: formulario,
       })
 
-      if (nuevoJuego.imagen) {
-        formulario.append('imagen', nuevoJuego.imagen)
-      }
-
-      const respuesta = await fetch(
-        modoEdicion
-          ? `${API_URL}/api/videojuegos/${editandoId}/`
-          : `${API_URL}/api/videojuegos/`,
-        {
-          method: modoEdicion ? 'PUT' : 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: formulario,
-        }
-      )
-
-      const datos = await respuesta.json()
+      const datos = await respuesta.json().catch(() => ({}))
 
       if (!respuesta.ok) {
-        throw new Error('No se pudo guardar el videojuego.')
+        const detalle = typeof datos === 'object'
+          ? Object.entries(datos).map(([campo, mensaje]) => `${campo}: ${Array.isArray(mensaje) ? mensaje.join(', ') : mensaje}`).join(' | ')
+          : ''
+        throw new Error(detalle || `Error del servidor (${respuesta.status}).`)
       }
 
-      if (modoEdicion) {
-        // Reemplaza el videojuego actualizado en la lista
-        setVideojuegos((anteriores) =>
-          anteriores.map((juego) =>
-            juego.id === editandoId ? datos : juego
-          )
-        )
+      if (editandoId) {
+        setVideojuegos((lista) => lista.map((juego) => juego.id === editandoId ? datos : juego))
         alert('¡Videojuego actualizado correctamente!')
       } else {
-        // Agrega el nuevo videojuego a la lista
-        setVideojuegos((anteriores) => [...anteriores, datos])
+        setVideojuegos((lista) => [...lista, datos])
         alert('¡Videojuego registrado correctamente!')
       }
 
@@ -162,109 +128,103 @@ function App() {
         descripcion: '',
         precio: '',
         fecha_lanzamiento: '',
-        categoria: 1,
-        plataformas: [1],
+        categoria: categorias[0]?.id ?? '',
+        plataformas: plataformas.length ? [plataformas[0].id] : [],
         disponibilidad: 'MULTIPLATAFORMA',
         activo: true,
         imagen: null,
       })
-
       setEditandoId(null)
-
+      setMostrarFormulario(false)
     } catch (err) {
-      setError(err.message)
+      setError(err.message || 'No se pudo guardar el videojuego.')
     }
   }
 
 
-  // Cargar los datos del videojuego en el formulario
+  // Copia los datos de un videojuego al formulario para editarlo.
   const prepararEdicion = (juego) => {
     setEditandoId(juego.id)
     setMostrarFormulario(true)
-
+    setError('')
     setNuevoJuego({
-      nombre: juego.nombre,
-      descripcion: juego.descripcion,
-      precio: juego.precio,
-      fecha_lanzamiento: juego.fecha_lanzamiento,
-      categoria: juego.categoria,
-      plataformas: juego.plataformas,
-      disponibilidad: juego.disponibilidad,
+      nombre: juego.nombre || '',
+      descripcion: juego.descripcion || '',
+      precio: juego.precio || '',
+      fecha_lanzamiento: juego.fecha_lanzamiento || '',
+      categoria: juego.categoria ?? '',
+      plataformas: juego.plataformas || [],
+      disponibilidad: juego.disponibilidad || 'MULTIPLATAFORMA',
       activo: juego.activo,
-      imagen: null,// No se carga la imagen en el formulario para evitar problemas de seguridad
+      imagen: null,
     })
-
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-
-  
-  // Eliminar un videojuego mediante DELETE
+  // Elimina un videojuego y lo quita del catálogo cuando el servidor confirma.
   const eliminarJuego = async (id) => {
-    const confirmar = window.confirm(
-      '¿Estás seguro de eliminar este videojuego?'
-    )
-
-    if (!confirmar) return
+    if (!window.confirm('¿Estás seguro de eliminar este videojuego?')) return
 
     try {
-      const respuesta = await fetch(
-        `${API_URL}/api/videojuegos/${id}/`,
-        {
-          method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      )
+      const respuesta = await fetch(`${API_URL}/api/videojuegos/${id}/`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+      if (!respuesta.ok) throw new Error(`No se pudo eliminar (error ${respuesta.status}).`)
 
-      if (!respuesta.ok) {
-        throw new Error('No se pudo eliminar el videojuego.')
-      }
-
-      setVideojuegos(
-        videojuegos.filter((juego) => juego.id !== id)
-      )
-
+      setVideojuegos((lista) => lista.filter((juego) => juego.id !== id))
       alert('¡Videojuego eliminado correctamente!')
-
     } catch (err) {
-      setError(err.message)
+      setError(err.message || 'No se pudo eliminar el videojuego.')
     }
   }
 
-
-
-  // Cargar el catálogo de videojuegos
-  const cargarCatalogo = async () => {
+  // Carga el catálogo público o el catálogo autenticado después del inicio de sesión.
+  const cargarCatalogo = async (token = '') => {
     try {
-      const respuesta = await fetch(`${API_URL}/api/videojuegos/`)
+      const respuesta = await fetch(`${API_URL}/api/videojuegos/`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      if (!respuesta.ok) throw new Error(`Error al cargar catálogo (${respuesta.status}).`)
       const datos = await respuesta.json()
-      setVideojuegos(datos)
-    } catch (error) {
-      setError('No se pudo cargar el catálogo.')
+      setVideojuegos(Array.isArray(datos) ? datos : [])
+    } catch (err) {
+      setError(err.message || 'No se pudo cargar el catálogo.')
     }
   }
 
-// Cargar categorías y plataformas para los filtros
+  // Obtiene categorías y plataformas desde la base de datos que usa el servidor.
   const cargarFiltros = async () => {
     try {
-      const respuestaCategorias = await fetch(`${API_URL}/api/categorias/`)
-      const respuestaPlataformas = await fetch(`${API_URL}/api/plataformas/`)
+      const [respuestaCategorias, respuestaPlataformas] = await Promise.all([
+        fetch(`${API_URL}/api/categorias/`),
+        fetch(`${API_URL}/api/plataformas/`),
+      ])
+      if (!respuestaCategorias.ok || !respuestaPlataformas.ok) {
+        throw new Error('No se pudieron cargar categorías y plataformas.')
+      }
 
-      const datosCategorias = await respuestaCategorias.json()
-      const datosPlataformas = await respuestaPlataformas.json()
-
+      const [datosCategorias, datosPlataformas] = await Promise.all([
+        respuestaCategorias.json(),
+        respuestaPlataformas.json(),
+      ])
       setCategorias(datosCategorias)
       setPlataformas(datosPlataformas)
 
+      // Usa IDs reales de la base de datos; evita asumir que siempre existe el ID 1.
+      setNuevoJuego((anterior) => ({
+        ...anterior,
+        categoria: anterior.categoria || datosCategorias[0]?.id || '',
+        plataformas: anterior.plataformas.length
+          ? anterior.plataformas
+          : (datosPlataformas.length ? [datosPlataformas[0].id] : []),
+      }))
     } catch (err) {
-      setError('No se pudieron cargar los filtros.')
+      setError(err.message || 'No se pudieron cargar los filtros.')
     }
   }
 
-
-  // Ejecutar al abrir la aplicación
+  // Al abrir la página, carga videojuegos, categorías y plataformas.
   useEffect(() => {
     cargarCatalogo()
     cargarFiltros()
@@ -272,13 +232,15 @@ function App() {
 
 
 
-  // Cerrar sesión
+  // Cierra la sesión y vuelve a mostrar el catálogo público.
   const cerrarSesion = () => {
-  setAccessToken('')
-  setUsuario('')
-  setContrasena('')
-  setError('')
-  setMostrarLogin(false)}
+    setAccessToken('')
+    setUsuario('')
+    setContrasena('')
+    setError('')
+    setMostrarLogin(false)
+    cargarCatalogo()
+  }
 
 
 
@@ -475,6 +437,29 @@ const videojuegosFiltrados = videojuegos.filter((juego) => {
                       }}
                     />
 
+                    <label>Categoría</label>
+                    <select name="categoria" value={nuevoJuego.categoria} onChange={manejarCambio} required>
+                      <option value="">Selecciona una categoría</option>
+                      {categorias.map((categoria) => (
+                        <option key={categoria.id} value={categoria.id}>{categoria.nombre}</option>
+                      ))}
+                    </select>
+
+                    <label>Plataforma</label>
+                    <select
+                      value={nuevoJuego.plataformas[0] ?? ''}
+                      onChange={(e) => setNuevoJuego((anterior) => ({
+                        ...anterior,
+                        plataformas: e.target.value ? [Number(e.target.value)] : [],
+                      }))}
+                      required
+                    >
+                      <option value="">Selecciona una plataforma</option>
+                      {plataformas.map((plataforma) => (
+                        <option key={plataforma.id} value={plataforma.id}>{plataforma.nombre}</option>
+                      ))}
+                    </select>
+
                     <label>Disponibilidad</label>
                     <select
                       name="disponibilidad"
@@ -485,6 +470,8 @@ const videojuegosFiltrados = videojuegos.filter((juego) => {
                       <option value="EXCLUSIVO_CONSOLA">Exclusivo de consola</option>
                       <option value="EXCLUSIVO_TOTAL">Exclusivo total</option>
                     </select>
+
+                    {error && <p className="error-message">{error}</p>}
 
                     <button type="submit">
                       {editandoId ? 'GUARDAR CAMBIOS' : 'REGISTRAR VIDEOJUEGO'}
@@ -500,8 +487,8 @@ const videojuegosFiltrados = videojuegos.filter((juego) => {
                             descripcion: '',
                             precio: '',
                             fecha_lanzamiento: '',
-                            categoria: 1,
-                            plataformas: [1],
+                            categoria: categorias[0]?.id ?? '',
+                            plataformas: plataformas.length ? [plataformas[0].id] : [],
                             disponibilidad: 'MULTIPLATAFORMA',
                             activo: true,
                             imagen: null
@@ -516,6 +503,8 @@ const videojuegosFiltrados = videojuegos.filter((juego) => {
               )}
             </div>
           )}
+
+          {error && !mostrarLogin && <p className="error-message">{error}</p>}
 
           {/* CATÁLOGO DE VIDEOJUEGOS */}
           <div className="game-grid">
