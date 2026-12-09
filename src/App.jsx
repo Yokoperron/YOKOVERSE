@@ -40,10 +40,10 @@ function App() {
 
   // Inicia sesión, recibe el token JWT y carga el catálogo privado.
   const iniciarSesion = async (e) => {
-    e.preventDefault()
-    setError('')
+    e.preventDefault()// Evita que el formulario recargue la página
+    setError('')// Limpia cualquier error previo
 
-    try {
+    try {// Intenta iniciar sesión con el usuario y contraseña proporcionados
       const respuesta = await fetch(`${API_URL}/api/token/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -67,13 +67,17 @@ function App() {
 
 
 
-  // Actualiza cualquier campo de texto/select del formulario.
+  // Actualiza el estado del formulario cuando el usuario cambia un campo.
   const manejarCambio = (e) => {
     const { name, value } = e.target
     setNuevoJuego((anterior) => ({ ...anterior, [name]: value }))
   }
 
-  // Envía el videojuego a Django. FormData permite enviar también una imagen.
+
+
+
+
+  // Envía los datos del formulario al servidor para registrar o actualizar un videojuego.
   const registrarJuego = async (e) => {
     e.preventDefault()
     setError('')
@@ -84,7 +88,7 @@ function App() {
     }
 
     try {
-      const formulario = new FormData()
+      const formulario = new FormData()// formulario para enviar datos y archivos al servidor
       formulario.append('nombre', nuevoJuego.nombre)
       formulario.append('descripcion', nuevoJuego.descripcion)
       formulario.append('precio', nuevoJuego.precio)
@@ -96,15 +100,17 @@ function App() {
       nuevoJuego.plataformas.forEach((id) => formulario.append('plataformas', id))
       if (nuevoJuego.imagen) formulario.append('imagen', nuevoJuego.imagen)
 
-      const url = editandoId
+      const url = editandoId //decide si es una actualización (PUT) o un registro nuevo (POST)
         ? `${API_URL}/api/videojuegos/${editandoId}/`
         : `${API_URL}/api/videojuegos/`
 
       const respuesta = await fetch(url, {
-        method: editandoId ? 'PUT' : 'POST',
+        method: editandoId ? 'PUT' : 'POST', //se envia una solicitud PUT si se está editando, de lo contrario se envía una solicitud POST
         headers: { Authorization: `Bearer ${accessToken}` },
         body: formulario,
       })
+
+      // Maneja la respuesta del servidor, mostrando errores si los hay.
 
       const datos = await respuesta.json().catch(() => ({}))
 
@@ -115,7 +121,7 @@ function App() {
         throw new Error(detalle || `Error del servidor (${respuesta.status}).`)
       }
 
-      if (editandoId) {
+      if (editandoId) {// Si se está editando, actualiza la lista de videojuegos en el estado
         setVideojuegos((lista) => lista.map((juego) => juego.id === editandoId ? datos : juego))
         alert('¡Videojuego actualizado correctamente!')
       } else {
@@ -142,6 +148,9 @@ function App() {
   }
 
 
+
+
+
   // Copia los datos de un videojuego al formulario para editarlo.
   const prepararEdicion = (juego) => {
     setEditandoId(juego.id)
@@ -161,12 +170,14 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+
+
   // Elimina un videojuego y lo quita del catálogo cuando el servidor confirma.
   const eliminarJuego = async (id) => {
     if (!window.confirm('¿Estás seguro de eliminar este videojuego?')) return
 
     try {
-      const respuesta = await fetch(`${API_URL}/api/videojuegos/${id}/`, {
+      const respuesta = await fetch(`${API_URL}/api/videojuegos/${id}/`, { // Envía una solicitud DELETE al servidor para eliminar el videojuego
         method: 'DELETE',
         headers: { Authorization: `Bearer ${accessToken}` },
       })
@@ -179,7 +190,11 @@ function App() {
     }
   }
 
-  // Carga el catálogo público o el catálogo autenticado después del inicio de sesión.
+
+
+
+
+  // Carga el catálogo de videojuegos desde el servidor, usando el token si está disponible.
   const cargarCatalogo = async (token = '') => {
     try {
       const respuesta = await fetch(`${API_URL}/api/videojuegos/`, {
@@ -192,6 +207,10 @@ function App() {
       setError(err.message || 'No se pudo cargar el catálogo.')
     }
   }
+
+
+
+
 
   // Obtiene categorías y plataformas desde la base de datos que usa el servidor.
   const cargarFiltros = async () => {
@@ -224,6 +243,9 @@ function App() {
     }
   }
 
+
+
+
   // Al abrir la página, carga videojuegos, categorías y plataformas.
   useEffect(() => {
     cargarCatalogo()
@@ -245,23 +267,23 @@ function App() {
 
 
   // Filtrar videojuegos por nombre, categoría y plataforma
-const videojuegosFiltrados = videojuegos.filter((juego) => {
-  const coincideNombre = juego.nombre
-    .toLowerCase()
-    .includes(busqueda.toLowerCase())
+  const videojuegosFiltrados = videojuegos.filter((juego) => {
+    const coincideNombre = juego.nombre
+      .toLowerCase()
+      .includes(busqueda.toLowerCase())
 
-  const coincideCategoria =
-    filtroCategoria === '' ||
-    String(juego.categoria) === filtroCategoria
+    const coincideCategoria =
+      filtroCategoria === '' ||
+      String(juego.categoria) === filtroCategoria
 
-  const coincidePlataforma =
-    filtroPlataforma === '' ||
-    juego.plataformas.some(
-      (id) => String(id) === filtroPlataforma
-    )
+    const coincidePlataforma =
+      filtroPlataforma === '' ||
+      juego.plataformas.some(
+        (id) => String(id) === filtroPlataforma
+      )
 
-  return coincideNombre && coincideCategoria && coincidePlataforma
-})
+    return coincideNombre && coincideCategoria && coincidePlataforma
+  })
 
 
 
