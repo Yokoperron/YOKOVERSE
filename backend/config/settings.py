@@ -9,8 +9,10 @@ https://docs.djangoproject.com/en/4.2/topics/settings/
 For the full list of settings and their values, see
 https://docs.djangoproject.com/en/4.2/ref/settings/
 """
-
+import os
 from pathlib import Path
+from dotenv import load_dotenv
+load_dotenv()  # Carga las variables de entorno desde el archivo .env
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -20,12 +22,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-o0g!2i-6zb4!0gt9s9$twuaum2x6no1erb2)4i_j60sh$^ylkh'
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-local-only")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.getenv("DEBUG", "True") == "True"
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = os.getenv(
+    "ALLOWED_HOSTS",
+    "localhost,127.0.0.1"
+).split(",")
 
 
 # Application definition
@@ -41,10 +46,21 @@ INSTALLED_APPS = [
     # Aplicaciones externas
     'rest_framework', #permite crear una API REST.
     'corsheaders',  #permite la comunicación entre React y Django.
+    'cloudinary_storage',
+    'cloudinary',
 
     # Aplicaciones propias
     'videojuegos',
 ]
+
+CLOUDINARY_STORAGE = {
+    'CLOUD_NAME': os.getenv('CLOUDINARY_CLOUD_NAME'),
+    'API_KEY': os.getenv('CLOUDINARY_API_KEY'),
+    'API_SECRET': os.getenv('CLOUDINARY_API_SECRET'),
+}
+
+DEFAULT_FILE_STORAGE = 'cloudinary_storage.storage.MediaCloudinaryStorage'
+
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -90,7 +106,24 @@ DATABASES = {
         "HOST": "localhost",
         "PORT": "3306",
     },
+     # BASE DE DATOS EN LA NUBE: AIVEN
+    "aiven": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.getenv("AIVEN_DB_NAME"),
+        "USER": os.getenv("AIVEN_DB_USER"),
+        "PASSWORD": os.getenv("AIVEN_DB_PASSWORD"),
+        "HOST": os.getenv("AIVEN_DB_HOST"),
+        "PORT": os.getenv("AIVEN_DB_PORT"),
+        "OPTIONS": {
+            "sslmode": "require",
+        },
+    },
+ 
 }
+
+# En Render, Aiven será la base de datos principal
+if os.getenv("RENDER"):
+    DATABASES["default"] = DATABASES["aiven"]
 
 
 # Password validation
@@ -141,10 +174,10 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
 # Configuración de comunicación con React
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
+CORS_ALLOWED_ORIGINS = os.getenv(
+    "CORS_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173"
+).split(",")
 
 # Configuración de autenticación con JWT
 REST_FRAMEWORK = {
