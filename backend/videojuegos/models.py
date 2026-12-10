@@ -46,7 +46,7 @@ class Videojuego(models.Model):
         ('EXCLUSIVO_TOTAL', 'Exclusivo total'),
     ]
 
-    nombre = models.CharField(max_length=150)
+    nombre = models.CharField(max_length=100, unique=True)
     descripcion = models.TextField()
     precio = models.DecimalField(
         max_digits=10,
